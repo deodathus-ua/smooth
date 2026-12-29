@@ -333,6 +333,8 @@ pub struct App {
     pub game: bool,
     /// Windows is in Xbox mode, which has no place for a taskbar.
     xbox: bool,
+    /// The taskbar of Explorer that knows of us.
+    explorer: isize,
     visible: bool,
     /// How often the computer was measured since the numbers came into view.
     looks: u32,
@@ -514,6 +516,7 @@ impl App {
             revealed: None,
             game: false,
             xbox: false,
+            explorer: taskbar::main_bar(),
             visible: true,
             looks: 0,
             listening: None,
@@ -1258,15 +1261,20 @@ impl App {
                 }
             }
             Ev::Explorer => {
-                smooth_platform::indicator::wake();
-                // A new taskbar knows nothing about the old one, nor about our strips.
-                if !self.run.trial {
-                    taskbar::cover_again();
+                // Each of our windows hears this, and also when the tray asks programs for their icons. Every strip that is
+                // given back and asked for again moves maximised windows and the icons of the desktop.
+                let now = taskbar::main_bar();
+                if now != 0 && std::mem::replace(&mut self.explorer, now) != now {
+                    smooth_platform::indicator::wake();
+                    // A new taskbar knows nothing about the old one, nor about our strips.
+                    if !self.run.trial {
+                        taskbar::cover_again();
+                    }
+                    for s in &mut self.screens {
+                        s.forget_strip();
+                    }
+                    self.reserve();
                 }
-                for s in &mut self.screens {
-                    s.forget_strip();
-                }
-                self.reserve();
                 self.after(Tick::Cover, 1500);
             }
             Ev::Strip => {

@@ -242,7 +242,6 @@ pub struct Overlay {
     thumbs_at: Option<Instant>,
     thumbs_for: Vec<(isize, Rect)>,
     strip: Option<Strip>,
-    strip_at: Option<Instant>,
     strip_tries: u8,
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
@@ -336,7 +335,6 @@ impl Overlay {
             thumbs_at: None,
             thumbs_for: vec![],
             strip: None,
-            strip_at: None,
             strip_tries: 0,
             bar: vec![],
             carriers: vec![],
@@ -459,12 +457,12 @@ impl Overlay {
         }
         let deep = (layout::strip(st) * self.scale).round() as i32;
         self.strip.get_or_insert_with(|| Strip::new(self.show, win::STRIP)).set(&self.m, self.edge, deep);
-        self.strip_at = Some(Instant::now());
     }
     /// Reserve the strip again if Explorer dropped it from this screen's work area. As a new one, since the old one may still
     /// be on Explorer's list without counting.
     pub fn check_strip(&mut self, st: &State) {
-        if self.strip.is_none() || self.strip_at.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
+        // With several screens Explorer takes seconds for all of them. A strip it has not come to yet is not lost.
+        if self.strip.is_none() || !smooth_platform::taskbar::calm(Duration::from_secs(1)) {
             return;
         }
         let deep = (layout::strip(st) * self.scale).round() as i32;
@@ -481,7 +479,6 @@ impl Overlay {
     }
     pub fn forget_strip(&mut self) {
         self.strip = None;
-        self.strip_at = None;
         self.strip_tries = 0;
     }
 

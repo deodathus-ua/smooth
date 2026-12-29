@@ -341,6 +341,7 @@ Not released yet. This is what is in so far; more is on its way.
 - A typed timer has one button to start it, not two.
 - Comments inside a notification are no longer shown as its text.
 - The numbers of the AI limits have no gap behind them.
+- Maximised windows and the icons on the desktop no longer jump several times after the start, until the bar has the space it keeps free.
 
 ## 0.6.0
 

@@ -7,7 +7,7 @@ use smooth_core::config::Edge;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -37,6 +37,11 @@ pub fn explorer_bars() -> Vec<HWND> {
         }
     }
     out
+}
+
+/// The taskbar of the main screen, which is another window after Explorer has started again; 0 while there is none.
+pub fn main_bar() -> isize {
+    explorer_bars().first().map_or(0, |h| h.0 as isize)
 }
 
 // Commands of Explorer's taskbar. Microsoft does not document the numbers. The official ways look for the first taskbar and may find
@@ -122,10 +127,24 @@ fn ask(what: impl FnOnce() + Send + 'static) {
     static ASKER: OnceLock<Sender<Job>> = OnceLock::new();
     let asker = ASKER.get_or_init(|| {
         let (tx, rx) = channel::<Job>();
-        crate::util::thread("taskbar", move || rx.into_iter().for_each(|job| job()));
+        crate::util::thread("taskbar", move || {
+            for job in rx {
+                job();
+                let mut open = OPEN.lock().unwrap();
+                *open = (open.0 - 1, Some(Instant::now()));
+            }
+        });
         tx
     });
+    OPEN.lock().unwrap().0 += 1;
     let _ = asker.send(Box::new(what));
+}
+/// How many questions have no answer yet, and when the last answer came.
+static OPEN: Mutex<(usize, Option<Instant>)> = Mutex::new((0, None));
+/// Has Explorer done all it was asked for, and that long ago? Until then the room it keeps can still be the old one.
+pub fn calm(time: Duration) -> bool {
+    let open = OPEN.lock().unwrap();
+    open.0 == 0 && open.1.is_none_or(|t| t.elapsed() >= time)
 }
 /// Wait until all that was asked so far is done, but not for longer than that.
 pub fn finish(time: Duration) -> bool {
@@ -424,6 +443,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn it_is_not_calm_before_every_question_has_its_answer() {
+        let (go, wait) = channel::<()>();
+        for _ in 0..2 {
+            ask(|| {});
+        }
+        ask(move || _ = wait.recv());
+        assert!(!finish(Duration::from_millis(30)) && !calm(Duration::ZERO));
+        go.send(()).unwrap();
+        assert!(finish(Duration::from_secs(5)));
+        let until = Instant::now() + Duration::from_secs(5);
+        while !calm(Duration::ZERO) {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(!calm(Duration::from_secs(600)), "only just");
+    }
     #[test]
     fn a_window_made_clear_can_be_put_back() {
         unsafe {
